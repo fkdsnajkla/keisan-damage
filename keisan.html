@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ナナオリ ダメージ計算機</title>
+<meta name="claude:search" content="七つの大罪：Origin（ナナオリ）のダメージ計算ツール。攻撃力・スキル倍率・ダメージ増加・属性耐性・防御無視・クリティカルを入力すると、スキルごとの通常ダメージ・クリティカルダメージ・期待値を表示する。note記事の計算式に基づく非公式の計算機。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#faf8f3;--card:#fff;--tx:#2a2620;--sub:#7a7468;--bd:#e3ddd0;--ac2:#8a5a00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17150f;--card:#221f17;--tx:#efe9da;--sub:#a39b88;--bd:#3a3528;--ac2:#f0c978}}
+:root[data-theme="dark"]{--bg:#17150f;--card:#221f17;--tx:#efe9da;--sub:#a39b88;--bd:#3a3528;--ac2:#f0c978}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:8px 0 2px}
+.note{color:var(--sub);font-size:12px;margin:0 0 12px}
+.note a{color:var(--ac2)}
+section{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
+h2{font-size:14px;margin:0 0 8px;color:var(--ac2)}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--sub)}
+input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:7px;width:100%;min-width:0}
+.chk{flex-direction:row;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--tx)}
+.chk input{width:auto}
+.sum{font-size:13px;margin-top:8px;color:var(--sub)}
+.sk{border-top:1px solid var(--bd);padding-top:8px;margin-top:8px}
+.res{display:flex;gap:6px;margin-top:6px}
+.res div{flex:1;background:var(--bg);border-radius:8px;padding:6px;text-align:center;font-size:11px;color:var(--sub)}
+.res b{display:block;font-size:16px;color:var(--tx)}
+.res .av b{color:var(--ac2)}
+button{font:inherit;border:1px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:8px;padding:6px 10px}
+.del{float:right;font-size:12px;padding:2px 8px}
+</style>
+</head>
+<body>
+<main>
+<h1>ナナオリ ダメージ計算機</h1>
+<section><h2>① 自キャラ</h2><div class="g" id="me"></div><div class="sum" id="atkSum"></div></section>
+<section><h2>② 敵（訓練ダミーは全部0）</h2><div class="g" id="en"></div><label class="chk"><input type="checkbox" id="burst">バースト時（最終ダメージ×1.15）</label><label class="chk"><input type="checkbox" id="critOnly">クリティカル時（クリティカルのダメージだけ表示）</label></section>
+<section><h2>③ スキル（倍率はキャラ詳細画面の値）</h2><div id="sks"></div><button id="add" style="margin-top:10px">＋ スキルを追加</button></section>
+</main>
+<script>
+const TYPES=[["tN","通常攻撃"],["tS","スキル"],["tU","必殺技"],["tX","特殊攻撃"]];
+const ME=[["base","基礎攻撃力",4750],["equip","装備攻撃力",6597],["atkInc","攻撃力増加率 %",66],["elemAtk","属性攻撃力",0],["elemAtkInc","属性攻撃力増加率 %",0],["cc","クリ率 %",54],["cd","クリダメ増加率 %",140],["dmgAll","全体ダメ増加 %（炎火等）",0],["dmgElem","属性ダメ増加 %",0],["resDown","属性耐性減少 %",0],["defDown","防御力減少 %",0],["elemDefDown","属性防御力減少 %",0],["ignore","防御無視率 %",0],["tN","通常攻撃ダメ増加 %",0],["tS","スキルダメ増加 %",0],["tU","必殺技ダメ増加 %",0],["tX","特殊攻撃ダメ増加 %",0]];
+const EN=[["def","敵の防御力",0],["defK","防御定数（推定5128）",5128],["resist","敵の属性耐性 %",0],["ignRes","敵の無視耐性 %",0],["cdr","敵のクリ防御率 %",0],["ccr","敵のクリ耐性 %（期待値のみ）",10],["taken","受けるダメ増加 %（全体）",0]];
+const v={};
+function mk(box,list){const el=document.getElementById(box);list.forEach(([k,l,d])=>{v[k]=d;const lb=document.createElement("label");lb.textContent=l;const i=document.createElement("input");i.type="number";i.step="any";i.inputMode="decimal";i.value=d;i.oninput=()=>{v[k]=parseFloat(i.value)||0;calc()};lb.appendChild(i);el.appendChild(lb)})}
+mk("me",ME);mk("en",EN);
+document.getElementById("burst").onchange=calc;document.getElementById("critOnly").onchange=calc;
+let skills=[{n:"通常攻撃",c:100,d:0,t:"tN"},{n:"スキル",c:500,d:0,t:"tS"},{n:"必殺技",c:1000,d:0,t:"tU"},{n:"特殊攻撃",c:300,d:0,t:"tX"}];
+const f=n=>Math.round(n).toLocaleString("ja-JP");
+function draw(){const box=document.getElementById("sks");box.innerHTML="";skills.forEach((s,i)=>{const d=document.createElement("div");d.className="sk";d.innerHTML=`<button class="del">削除</button><div class="g"><label>名前<input value="${s.n}" data-i="${i}" data-k="n"></label><label>種別<select data-i="${i}" data-k="t">${TYPES.map(([k,l])=>`<option value="${k}"${s.t===k?" selected":""}>${l}</option>`).join("")}</select></label><label>倍率 %<input type="number" step="any" value="${s.c}" data-i="${i}" data-k="c"></label><label>個別ダメ+ %（被ダメ増加含む）<input type="number" step="any" value="${s.d}" data-i="${i}" data-k="d"></label></div><div class="res" id="r${i}"></div>`;d.querySelector(".del").onclick=()=>{skills.splice(i,1);draw()};d.querySelectorAll("input,select").forEach(x=>x.oninput=()=>{skills[x.dataset.i][x.dataset.k]=(x.dataset.k==="n"||x.dataset.k==="t")?x.value:(parseFloat(x.value)||0);calc()});box.appendChild(d)});calc()}
+function calc(){
+const atk=(v.base+v.equip)*(1+v.atkInc/100)+v.elemAtk*(1+v.elemAtkInc/100);
+document.getElementById("atkSum").textContent="総合攻撃力："+f(atk);
+const elem=Math.max(0,1+v.dmgElem/100-Math.max(0,v.resist-v.resDown)/100);
+const k=Math.max(1,v.defK);
+const decay=Math.max(0,v.def)/k*(1-Math.min(100,v.defDown)/100)*(1-Math.min(100,v.elemDefDown)/100);
+const dff=Math.min(1,1/(1+decay)+Math.max(0,v.ignore-v.ignRes)/100);
+const cm=1+Math.max(0,v.cd-v.cdr)/100;
+const cr=Math.min(1,Math.max(0,(v.cc-v.ccr)/100));
+const bst=document.getElementById("burst").checked?1.15:1;const co=document.getElementById("critOnly").checked;
+skills.forEach((s,i)=>{
+const dmg=Math.max(0,1+(v.dmgAll+v.taken+(v[s.t]||0)+s.d)/100);
+const n=atk*s.c/100*dmg*elem*dff*bst;
+const el=document.getElementById("r"+i);if(!el)return;
+el.innerHTML=co?`<div class="av">クリティカル<b>${f(n*cm)}</b></div>`:`<div>通常<b>${f(n)}</b></div><div>クリティカル<b>${f(n*cm)}</b></div><div class="av">期待値<b>${f(n*(1+cr*(cm-1)))}</b></div>`});
+}
+document.getElementById("add").onclick=()=>{skills.push({n:"スキル"+(skills.length+1),c:100,d:0,t:"tS"});draw()};
+draw();
+</script>
+</body>
+</html>
